@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Corrida Espacial: Geografia Aleatória</title>
+    <style>
+        body { background-color: #0b0d17; color: white; font-family: 'Segoe UI', sans-serif; display: flex; flex-direction: column; align-items: center; min-height: 100vh; margin: 0; padding: 20px; }
+        .container { background: #1a1c2c; padding: 30px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); text-align: center; max-width: 550px; width: 100%; border: 1px solid #333; }
+        
+        #pista { width: 100%; height: 80px; background: rgba(255,255,255,0.05); border-radius: 40px; position: relative; margin: 20px 0; border: 2px solid #444; overflow: hidden; }
+        #foguete { position: absolute; left: 0%; top: 50%; transform: translateY(-50%); font-size: 40px; transition: 0.8s; z-index: 2; }
+        
+        .timer-box { font-size: 28px; font-weight: bold; margin-bottom: 10px; transition: 0.2s; }
+        #barra-tempo-container { width: 100%; height: 12px; background: #333; border-radius: 6px; margin-bottom: 20px; }
+        #barra-tempo { width: 100%; height: 100%; background: #00ff00; transition: 0.1s linear; border-radius: 6px; }
+
+        .btn { background: #4e54c8; color: white; border: none; padding: 14px; margin: 8px 0; border-radius: 10px; cursor: pointer; width: 100%; font-size: 16px; font-weight: bold; transition: 0.2s; }
+        .btn:hover { background: #6c72f0; transform: translateY(-2px); }
+        input { padding: 12px; width: 80%; border-radius: 8px; border: none; margin-bottom: 15px; text-align: center; font-size: 16px; outline: none; }
+        
+        .ranking-card { background: #252839; border-radius: 15px; padding: 20px; margin-top: 20px; }
+        table { width: 100%; border-collapse: collapse; }
+        th { color: #8f94fb; font-size: 12px; padding-bottom: 10px; }
+        td { padding: 12px; border-bottom: 1px solid #3d415c; }
+        .pos-1 { color: #ffd700; font-weight: bold; background: rgba(255, 215, 0, 0.05); }
+        
+        .hidden { display: none; }
+        #feedback { font-weight: bold; height: 25px; margin: 10px 0; font-size: 18px; }
+    </style>
+</head>
+<body>
+
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <h1>🚀 Corrida Espacial</h1>
+
+    <div id="pista"><div id="foguete">🚀</div></div>
+
+    <div id="tela-inicio" class="container">
+        <h2>Modo Aleatório Ativado</h2>
+        <p>As perguntas mudarão de ordem a cada voo!</p>
+        <input type="text" id="nome-jogador" placeholder="Seu Codinome">
+        <button class="btn" onclick="iniciarJogo()">LANÇAR FOGUETE</button>
+    </div>
+
+    <div id="tela-jogo" class="container hidden">
+        <div class="timer-box" id="timer-display">⏱️ <span id="relogio">10.0</span>s</div>
+        <div id="barra-tempo-container"><div id="barra-tempo"></div></div>
+        <div id="feedback"></div>
+        <h3 id="pergunta-texto"></h3>
+        <div id="opcoes"></div>
+    </div>
+
+    <div id="tela-ranking" class="container hidden">
+        <h2>🏆 Melhores Pilotos</h2>
+        <div class="ranking-card">
+            <p id="status-ranking">Sincronizando dados...</p>
+            <table id="tabela-ranking" class="hidden">
+                <thead>
+                    <tr><th>Pos</th><th>Piloto</th><th>Erros</th><th>Tempo</th></tr>
+                </thead>
+                <tbody id="corpo-ranking"></tbody>
+            </table>
+        </div>
+        <button class="btn" onclick="location.reload()" style="margin-top:20px">NOVA PARTIDA</button>
+    </div>
+
+    <script>
+        const URL_PLANILHA = "https://script.google.com/macros/s/AKfycbwJOQ-4fpbqUQk4ewP07vEL5XCMZeVDdw38JAhobHkVVePaZNq_cCRTHFxk4_h_tAgbJw/exec"; // <--- NÃO ESQUEÇA DE COLAR SEU LINK AQUI
+
+        // Banco de dados fácil de expandir
+        const bancoPerguntas = [
+            { q: "Qual o maior país do mundo?", a: "Rússia", options: ["Canadá", "China", "Rússia", "Brasil"] },
+            { q: "Qual a capital do Japão?", a: "Tóquio", options: ["Seul", "Pequim", "Tóquio", "Bangcoc"] },
+            { q: "Qual o maior deserto da Terra?", a: "Antártida", options: ["Saara", "Gobi", "Antártida", "Atacama"] },
+            { q: "Em qual continente fica a Alemanha?", a: "Europa", options: ["Ásia", "África", "Europa", "América"] },
+            { q: "Qual rio atravessa o Egito?", a: "Nilo", options: ["Amazonas", "Nilo", "Ganges", "Danúbio"] },
+            { q: "Qual país é conhecido como a 'Terra do Sol Nascente'?", a: "Japão", options: ["China", "Japão", "Índia", "Tailândia"] },
+            { q: "Qual a capital da França?", a: "Paris", options: ["Londres", "Paris", "Roma", "Madri"] }
+        ];
+
+        let perguntas = [];
+        let jogadorAtual, indice = 0, erros = 0, tempoRestante = 10, cronometro, inicioTotal;
+        let audioCtx, oscFundo, gainFundo;
+
+        document.body.addEventListener('click', () => {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                musicaCalma();
+            }
+        }, { once: true });
+
+        function musicaCalma() {
+            oscFundo = audioCtx.createOscillator();
+            gainFundo = audioCtx.createGain();
+            oscFundo.type = 'sine';
+            oscFundo.frequency.setValueAtTime(110, audioCtx.currentTime); 
+            gainFundo.gain.setValueAtTime(0.02, audioCtx.currentTime);
+            oscFundo.connect(gainFundo);
+            gainFundo.connect(audioCtx.destination);
+            oscFundo.start();
+        }
+
+        function tocarSom(freq, dur, vol = 0.1) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            g.gain.setValueAtTime(vol, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
+            osc.connect(g); g.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + dur);
+        }
+
+        function fanfarra() {
+            [523, 659, 783, 1046].forEach((f, i) => {
+                setTimeout(() => tocarSom(f, 0.5, 0.1), i * 150);
+            });
+        }
+
+        // --- ALGORITMO DE EMBARALHAMENTO ---
+        function embaralhar(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        function iniciarJogo() {
+            jogadorAtual = document.getElementById("nome-jogador").value || "Piloto";
+            
+            // Embaralha e seleciona 5 perguntas para a partida
+            perguntas = embaralhar([...bancoPerguntas]).slice(0, 5);
+            
+            document.getElementById("tela-inicio").classList.add("hidden");
+            document.getElementById("tela-jogo").classList.remove("hidden");
+            inicioTotal = Date.now();
+            carregar();
+        }
+
+        function carregar() {
+            if (indice >= perguntas.length) return finalizar();
+            clearInterval(cronometro);
+            tempoRestante = 10;
+            const q = perguntas[indice];
+            document.getElementById("pergunta-texto").innerText = q.q;
+            const area = document.getElementById("opcoes");
+            area.innerHTML = "";
+            
+            // Também embaralha as opções de resposta
+            embaralhar([...q.options]).forEach(opt => {
+                const b = document.createElement("button");
+                b.innerText = opt; b.className = "btn";
+                b.onclick = () => checar(opt);
+                area.appendChild(b);
+            });
+            cronometro = setInterval(contagem, 100);
+        }
+
+        function contagem() {
+            tempoRestante -= 0.1;
+            if (tempoRestante < 0) tempoRestante = 0;
+            
+            const display = document.getElementById("relogio");
+            display.innerText = tempoRestante.toFixed(1);
+            
+            const porc = (tempoRestante / 10) * 100;
+            const barra = document.getElementById("barra-tempo");
+            barra.style.width = porc + "%";
+            
+            const cor = porc < 30 ? "#ff4444" : (porc < 60 ? "#ffeb3b" : "#00ff00");
+            barra.style.backgroundColor = cor;
+            document.getElementById("timer-display").style.color = cor;
+
+            if (tempoRestante <= 0) {
+                tocarSom(100, 0.3);
+                erros++; indice++; carregar();
+            }
+        }
+
+        function checar(opt) {
+            if (opt === perguntas[indice].a) {
+                tocarSom(800, 0.2);
+                indice++;
+                document.getElementById("foguete").style.left = (indice / perguntas.length * 90) + "%";
+                document.getElementById("feedback").innerHTML = "🚀 IMPULSÃO!";
+                setTimeout(carregar, 600);
+            } else {
+                tocarSom(120, 0.3);
+                erros++;
+                document.getElementById("feedback").innerHTML = "❌ DESVIO DE ROTA!";
+                setTimeout(() => document.getElementById("feedback").innerText = "", 800);
+            }
+        }
+
+        async function finalizar() {
+            clearInterval(cronometro);
+            if(oscFundo) oscFundo.stop();
+            document.getElementById("tela-jogo").classList.add("hidden");
+            document.getElementById("tela-ranking").classList.remove("hidden");
+            
+            fanfarra();
+            confetti({ particleCount: 200, spread: 90, origin: { y: 0.7 } });
+
+            const total = ((Date.now() - inicioTotal) / 1000).toFixed(2);
+            await fetch(URL_PLANILHA, {
+                method: 'POST', mode: 'no-cors',
+                body: JSON.stringify({ nome: jogadorAtual, erros: erros, tempo: total })
+            });
+            setTimeout(exibirRanking, 1500);
+        }
+
+        async function exibirRanking() {
+            try {
+                const res = await fetch(URL_PLANILHA);
+                const dados = await res.json();
+                document.getElementById("corpo-ranking").innerHTML = dados.map((j, i) => `
+                    <tr class="${i === 0 ? 'pos-1' : ''}">
+                        <td>${i+1}º</td>
+                        <td>${j[0]}</td>
+                        <td>${j[1]}</td>
+                        <td>${j[2]}s</td>
+                    </tr>
+                `).join("");
+                document.getElementById("status-ranking").classList.add("hidden");
+                document.getElementById("tabela-ranking").classList.remove("hidden");
+            } catch (e) {
+                document.getElementById("status-ranking").innerText = "Erro ao carregar banco de dados.";
+            }
+        }
+    </script>
+</body>
+</html>
