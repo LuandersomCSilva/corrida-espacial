@@ -1,2 +1,2 @@
-# corrida-espacial
+# index.html
 Jogo de teste
